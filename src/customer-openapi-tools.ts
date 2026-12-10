@@ -243,7 +243,16 @@ export function registerCustomerOpenApiTools(register:Register){
       const successResponse = Object.entries<any>(op.responses || {}).find(([status]) => /^2\d\d$/.test(status))?.[1];
       const responseContent = resolveRef(successResponse)?.content || {};
       const accept = Object.keys(responseContent)[0] || "application/json";
-      const description=[op.summary,op.description,`${method.toUpperCase()} ${path}`].filter(Boolean).join("\n\n");
+      // Keep tools/list compact enough for MCP clients that import the entire
+      // catalog into an app manifest. Full endpoint documentation remains in
+      // HackerOne's API docs; the tool name, short summary, and HTTP path retain
+      // enough context for selection without repeating lengthy prose 152 times.
+      const shortDescription=String(op.summary||op.description||"Customer API operation")
+        .replace(/<[^>]*>/g," ")
+        .replace(/\s+/g," ")
+        .trim()
+        .slice(0,180);
+      const description=`${shortDescription}\n${method.toUpperCase()} ${path}`;
       register(name,description,shape,async(params:any)=>{
         let resolvedPath=path;
         const query:Record<string,any>={};
