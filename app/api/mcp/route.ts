@@ -97,6 +97,16 @@ function registerH1Tool<T extends ToolShape>(
   );
 }
 
+const mcpHandlerOptions = {
+  serverInfo: {
+    name: "hackerone-mcp-server",
+    version: "3.0.0",
+  },
+  // mcp-handler forwards this to McpServer at runtime, although its current
+  // public options type does not yet include the SDK's supported setting.
+  maxToolInputElements: 10_000,
+};
+
 const handler = createMcpHandler(
   (server) => {
 
@@ -806,15 +816,63 @@ registerH1Tool(server,
 );
 
   },
-  {
-    serverInfo: {
-      name: "hackerone-mcp-server",
-      version: "3.0.0",
-    },
-  }
+  mcpHandlerOptions
 );
 
+const MAX_MCP_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
+
+function oversizedRequestResponse() {
+  return new Response(
+    JSON.stringify({
+      error: "request_too_large",
+      message: `MCP JSON request bodies are limited to ${MAX_MCP_REQUEST_BODY_SIZE} bytes.`,
+    }),
+    {
+      status: 413,
+      headers: {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      },
+    }
+  );
+}
+
+async function enforceMcpRequestBodyLimit(request: Request) {
+  if (
+    request.method !== "POST" ||
+    !(request.headers.get("content-type") ?? "").toLowerCase().includes("application/json")
+  ) {
+    return null;
+  }
+
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isSafeInteger(declaredLength) && declaredLength > MAX_MCP_REQUEST_BODY_SIZE) {
+    return oversizedRequestResponse();
+  }
+
+  if (!request.body) return null;
+  const bodyReader = request.clone().body?.getReader();
+  if (!bodyReader) return null;
+
+  let receivedBytes = 0;
+  while (true) {
+    const { done, value } = await bodyReader.read();
+    if (done) return null;
+
+    receivedBytes += value.byteLength;
+    if (receivedBytes > MAX_MCP_REQUEST_BODY_SIZE) {
+      await Promise.allSettled([
+        bodyReader.cancel(),
+        request.body.cancel(),
+      ]);
+      return oversizedRequestResponse();
+    }
+  }
+}
+
 async function securedMcpHandler(request: Request) {
+  const oversized = await enforceMcpRequestBodyLimit(request);
+  if (oversized) return oversized;
   return handler(request);
 }
 

@@ -142,6 +142,7 @@ This repository syncs HackerOne's published Customer OpenAPI document before dev
 - Hacker API report output preserves raw attributes and relationships alongside convenience fields, including linked assets and report-level user metrics when present.
 - The exact Hacker API create-report tool supports `attachment_ids` for previously uploaded attachments.
 - Customer API errors preserve HackerOne's status, response body, request ID, and rate-limit details. `403` responses are kept distinct from authentication failures when HackerOne supplies plan or permission details.
+- MCP tool-call arguments are limited to 10,000 combined array elements/object fields, and the remote JSON endpoint rejects request bodies above 4 MiB before parsing them.
 - `severity_rating` may be required by the destination program. The MCP returns HackerOne's response when program-specific submission requirements reject a request.
 - The documented Hacker API does not expose a standalone current-profile endpoint, a user's remaining shared trial reports, or each program's Signal requirement. `get_hacker_profile` reports metrics only when a report's reporter relationship provides them; submission eligibility stays `unknown` unless the live program page confirms it.
 - The Hacker API does not accept program-specific required custom-field values on `POST /hackers/reports`. The MCP detects that rejection and returns the required field names instead of a generic error.

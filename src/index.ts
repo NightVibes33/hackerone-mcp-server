@@ -35,6 +35,9 @@ import {
 const server = new McpServer({
   name: "hackerone",
   version: "3.0.0",
+}, {
+  // Bound schema-validation work for oversized tool-call arguments.
+  maxToolInputElements: 10_000,
 });
 
 // ── Exact first-class Hacker API operations from HackerOne Hacker Resources ──
