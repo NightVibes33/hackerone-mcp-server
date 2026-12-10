@@ -819,14 +819,21 @@ registerH1Tool(server,
   mcpHandlerOptions
 );
 
-// Keep the app guard just below Vercel's default 4.5 MB function payload cap.
-const MAX_MCP_REQUEST_BODY_SIZE = 4_500_000;
+// Match the Vercel platform cap unless its 20 MiB request-body beta is enabled.
+const LARGE_REQUEST_BODY_BETA_ENABLED =
+  process.env.VERCEL_SUPPORT_LARGE_REQUEST_BODY === "1";
+const MAX_MCP_REQUEST_BODY_SIZE = LARGE_REQUEST_BODY_BETA_ENABLED
+  ? 20 * 1024 * 1024
+  : 4_500_000;
+const MAX_MCP_REQUEST_BODY_LABEL = LARGE_REQUEST_BODY_BETA_ENABLED
+  ? "20 MiB"
+  : "4.5 MB";
 
 function oversizedRequestResponse() {
   return new Response(
     JSON.stringify({
       error: "request_too_large",
-      message: `MCP JSON request bodies are limited to ${MAX_MCP_REQUEST_BODY_SIZE} bytes.`,
+      message: `MCP JSON request bodies are limited to ${MAX_MCP_REQUEST_BODY_LABEL}.`,
     }),
     {
       status: 413,
