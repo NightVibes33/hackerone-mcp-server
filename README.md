@@ -136,7 +136,7 @@ node dist/index.js
 
 ## API compatibility
 
-This repository syncs HackerOne's published Customer OpenAPI document before development and production builds. The API review was refreshed against the official HackerOne documentation on **December 10, 2026**.
+This repository syncs HackerOne's published Customer OpenAPI document before development and production builds. The API review was refreshed against the official HackerOne documentation on **December 10, 2026**. All documented operations are exposed as Customer API MCP tools; valid additions are picked up automatically. Builds stop for unsupported OpenAPI contracts or if the live spec falls below the 152-operation reviewed baseline, so removals get reviewed instead of silently disappearing.
 
 - Customer API tools are generated from HackerOne's current published OpenAPI document, including the activity type filter, report relationships, and activity relationship fields.
 - Hacker API report output preserves raw attributes and relationships alongside convenience fields, including linked assets and report-level user metrics when present.
