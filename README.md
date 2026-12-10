@@ -1,10 +1,8 @@
 # HackerOne MCP Server
 
-> **Disclaimer:** This is an unofficial, community-built project. It is not affiliated with, endorsed by, or maintained by HackerOne. "HackerOne" is a trademark of HackerOne, Inc. This project integrates with the documented Hacker API and Customer API.
+> **Disclaimer:** This is an unofficial, community-built project. It is not affiliated with, endorsed by, or maintained by HackerOne. "HackerOne" is a trademark of HackerOne, Inc. This project integrates with the documented HackerOne Hacker API.
 
-MCP server for HackerOne's documented Hacker and Customer APIs. It registers the 21 Hacker API operations and generates tools for every operation in the published Customer OpenAPI document, alongside convenience tools for report search and analysis. The full, build-generated operation-to-tool mapping is in [`public/tool-catalog.md`](public/tool-catalog.md) and is also served at [`/tool-catalog.md`](https://hackeronemcpserver.vercel.app/tool-catalog.md).
-
-Customer API operations require an account and API token with the corresponding Customer API permissions. Having a HackerOne account or a Hacker API token alone does not grant Customer or organization access; HackerOne will reject unauthorized operations.
+MCP server for the current HackerOne Hacker API: reports, programs, structured scope, scope exclusions, weaknesses, earnings, payouts, Hacktivity, Report Assistant intents/attachments, report submission, triage comments, and report withdrawal.
 
 ## Production endpoint
 
@@ -101,8 +99,6 @@ node dist/index.js
 
 ## Tools
 
-The tables below list the hand-written convenience tools. The complete catalog of all generated Customer API operations and exact Hacker API operation names is [available here](public/tool-catalog.md).
-
 ### Read
 
 | Tool | Description |
@@ -140,13 +136,12 @@ The tables below list the hand-written convenience tools. The complete catalog o
 
 ## API compatibility
 
-This repository syncs HackerOne's published Customer OpenAPI document before development and production builds. All operations in that document are exposed as Customer API MCP tools; valid additions and the public tool catalog are picked up automatically. Builds stop for unsupported OpenAPI contracts or if the live spec falls below the 152-operation reviewed baseline, so removals get reviewed instead of silently disappearing. The 21 Hacker API operations are checked against the Hacker Resources surface.
+This repository syncs HackerOne's published Customer OpenAPI document before development and production builds. The API review was refreshed against the official HackerOne documentation on **December 10, 2026**. All documented operations are exposed as Customer API MCP tools; valid additions are picked up automatically. Builds stop for unsupported OpenAPI contracts or if the live spec falls below the 152-operation reviewed baseline, so removals get reviewed instead of silently disappearing.
 
 - Customer API tools are generated from HackerOne's current published OpenAPI document, including the activity type filter, report relationships, and activity relationship fields.
 - Hacker API report output preserves raw attributes and relationships alongside convenience fields, including linked assets and report-level user metrics when present.
 - The exact Hacker API create-report tool supports `attachment_ids` for previously uploaded attachments.
 - Customer API errors preserve HackerOne's status, response body, request ID, and rate-limit details. `403` responses are kept distinct from authentication failures when HackerOne supplies plan or permission details.
-- The live operation catalog is generated at build time from the published Customer API OpenAPI specification and the checked-in Hacker API operation definitions. It is served publicly at `/tool-catalog.md` and lists tool names, HTTP methods, paths, and Customer API summaries.
 - MCP tool-call arguments are limited to 10,000 combined array elements/object fields. The remote endpoint matches Vercel's 4.5 MB default request cap. It raises this to 20 MiB when `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` is enabled on a Vercel plan with Performance 4 GB memory. Base64-encoded file uploads have less room than the JSON body cap.
 - `severity_rating` may be required by the destination program. The MCP returns HackerOne's response when program-specific submission requirements reject a request.
 - The documented Hacker API does not expose a standalone current-profile endpoint, a user's remaining shared trial reports, or each program's Signal requirement. `get_hacker_profile` reports metrics only when a report's reporter relationship provides them; submission eligibility stays `unknown` unless the live program page confirms it.

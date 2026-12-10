@@ -1,5 +1,3 @@
-import { CUSTOMER_OPENAPI_OPERATION_COUNT } from "../src/customer-openapi.generated";
-
 export default function Home() {
   return (
     <main
@@ -42,15 +40,9 @@ export default function Home() {
           Current API coverage
         </h2>
         <p style={{ lineHeight: 1.7, color: "#bdbdbd" }}>
-          {CUSTOMER_OPENAPI_OPERATION_COUNT} Customer API operations are generated from
-          HackerOne&apos;s published OpenAPI document, alongside 21 Hacker API operations
-          and 25 convenience tools. Customer API actions still require matching account
-          permissions.
-        </p>
-        <p style={{ lineHeight: 1.7, color: "#777" }}>
-          <a href="/tool-catalog.md" style={{ color: "#60a5fa" }}>
-            View the complete generated tool catalog
-          </a>
+          Customer API tools are generated from HackerOne&apos;s published OpenAPI document.
+          Hacker API report output preserves documented attributes and relationships,
+          including linked assets and newly returned activity relationships.
         </p>
         <h2 style={{ fontSize: "1.1rem", margin: "2rem 0 0.5rem" }}>
           Submission eligibility
