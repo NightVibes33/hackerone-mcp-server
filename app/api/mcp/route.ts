@@ -819,7 +819,8 @@ registerH1Tool(server,
   mcpHandlerOptions
 );
 
-const MAX_MCP_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
+// Keep the app guard just below Vercel's default 4.5 MB function payload cap.
+const MAX_MCP_REQUEST_BODY_SIZE = 4_500_000;
 
 function oversizedRequestResponse() {
   return new Response(
