@@ -36,6 +36,22 @@ export default function Home() {
           account linking, HackerOne credentials are verified directly with
           HackerOne, kept server-side in Runtime Cache, and are never committed to this repository.
         </p>
+        <h2 style={{ fontSize: "1.1rem", margin: "2rem 0 0.5rem" }}>
+          Current API coverage
+        </h2>
+        <p style={{ lineHeight: 1.7, color: "#bdbdbd" }}>
+          Customer API tools are generated from HackerOne&apos;s published OpenAPI document.
+          Hacker API report output preserves documented attributes and relationships,
+          including linked assets and newly returned activity relationships.
+        </p>
+        <h2 style={{ fontSize: "1.1rem", margin: "2rem 0 0.5rem" }}>
+          Submission eligibility
+        </h2>
+        <p style={{ lineHeight: 1.7, color: "#bdbdbd" }}>
+          HackerOne&apos;s documented API does not expose the shared trial-report balance
+          or each program&apos;s Signal requirement. The MCP marks eligibility as unknown
+          when these values are unavailable; confirm the live program page before relying on it.
+        </p>
         <p style={{ lineHeight: 1.7, color: "#777" }}>
           OAuth metadata:{" "}
           <a href="/.well-known/oauth-protected-resource" style={{ color: "#60a5fa" }}>

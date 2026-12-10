@@ -11,10 +11,14 @@
   "scripts": {
     "build": "next build",
     "dev": "next dev",
+    "predev": "node scripts/generate-hackerone-openapi.mjs",
     "start": "next start",
     "build:cli": "tsc -p tsconfig.cli.json",
-    "prebuild": "node scripts/generate-hackerone-openapi.mjs && node scripts/validate-hacker-contract.mjs",
-    "prebuild:cli": "node scripts/generate-hackerone-openapi.mjs && node scripts/validate-hacker-contract.mjs"
+    "prebuild": "node scripts/generate-hackerone-openapi.mjs && npm run validate:hacker-api && npm run validate:search-reports && npm run validate:hacker-contract",
+    "prebuild:cli": "node scripts/generate-hackerone-openapi.mjs && npm run validate:hacker-api && npm run validate:search-reports && npm run validate:hacker-contract",
+    "validate:hacker-api": "node scripts/validate-hacker-api.mjs",
+    "validate:search-reports": "node scripts/validate-search-reports.mjs",
+    "validate:hacker-contract": "node scripts/validate-hacker-contract.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.30.1",

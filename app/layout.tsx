@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export const metadata = {
   title: "HackerOne MCP Server",
-  description: "Remote MCP server for the HackerOne Hacker API",
+  description: "Remote MCP server for the HackerOne Hacker and Customer APIs, with submission eligibility reported explicitly",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

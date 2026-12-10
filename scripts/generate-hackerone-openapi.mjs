@@ -8,63 +8,71 @@ if (!res.ok) throw new Error(`Failed to fetch HackerOne Customer OpenAPI: ${res.
 const spec = await res.json();
 if (!String(spec.openapi || "").startsWith("3.")) throw new Error(`Expected OpenAPI 3.x, got ${spec.openapi}`);
 
+function resolveRef(value) {
+  if (!value?.$ref) return value;
+  const parts = value.$ref.replace(/^#\//, "").split("/");
+  let cur = spec;
+  for (const part of parts) cur = cur?.[part];
+  if (cur === undefined) throw new Error(`Unresolvable OpenAPI reference: ${value.$ref}`);
+  return cur;
+}
+
+function assertOperationContract(method, path, operation) {
+  const parameters = [...(spec.paths?.[path]?.parameters || []), ...(operation.parameters || [])]
+    .map(resolveRef);
+  for (const parameter of parameters) {
+    if (!parameter?.name) throw new Error(`Unnamed parameter on ${method.toUpperCase()} ${path}`);
+    if (!["path", "query"].includes(parameter.in)) {
+      throw new Error(`Unsupported parameter location "${parameter.in}" on ${method.toUpperCase()} ${path}`);
+    }
+    if (parameter.content && Object.keys(parameter.content).length !== 1) {
+      throw new Error(`Ambiguous parameter media types for ${parameter.name} on ${method.toUpperCase()} ${path}`);
+    }
+  }
+
+  if (operation.requestBody) {
+    const requestBody = resolveRef(operation.requestBody);
+    const supported = ["application/json", "multipart/form-data"].filter((type) => requestBody?.content?.[type]);
+    if (supported.length !== 1) {
+      throw new Error(`Expected exactly one supported request media type on ${method.toUpperCase()} ${path}, found ${supported.length}`);
+    }
+  }
+
+  const successResponses = Object.entries(operation.responses || {})
+    .filter(([status]) => /^2\d\d$/.test(status))
+    .map(([, response]) => resolveRef(response));
+  if (successResponses.length === 0) {
+    throw new Error(`Missing documented successful response on ${method.toUpperCase()} ${path}`);
+  }
+  for (const response of successResponses) {
+    for (const media of Object.values(response?.content || {})) {
+      if (media?.schema) resolveRef(media.schema);
+    }
+  }
+}
+
 const methods = new Set(["get","post","put","patch","delete"]);
 let operations = 0;
-for (const item of Object.values(spec.paths || {})) {
-  for (const key of Object.keys(item || {})) if (methods.has(key)) operations++;
+for (const [path, item] of Object.entries(spec.paths || {})) {
+  for (const key of Object.keys(item || {})) {
+    if (!methods.has(key)) continue;
+    operations++;
+    assertOperationContract(key, path, item[key]);
+  }
 }
 if (operations !== 152) {
   throw new Error(`HackerOne Customer OpenAPI drift detected: expected 152 documented operations, received ${operations}. Review docs before deployment.`);
 }
 
-const requiredOperations = [
+const requiredCanonicalOperations = [
   ["post", "/reports/{id}/severities"],
   ["post", "/reports/{id}/state_changes"],
   ["post", "/reports/{id}/issue_tracker_reference_id"],
   ["put", "/programs/{program_id}/swag/{id}"],
 ];
-for (const [method, path] of requiredOperations) {
+for (const [method, path] of requiredCanonicalOperations) {
   if (!spec.paths?.[path]?.[method]) {
-    throw new Error(`Official Customer OpenAPI is missing required documented operation ${method.toUpperCase()} ${path}`);
-  }
-}
-
-const toolName = (method, path) => {
-  const slug = path.replace(/[{}]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
-  return `customer_${method}_${slug}`.slice(0, 120);
-};
-const generatedNames = [];
-for (const [path, item] of Object.entries(spec.paths || {})) {
-  for (const method of methods) {
-    if (item?.[method]) generatedNames.push(toolName(method, path));
-  }
-}
-if (new Set(generatedNames).size !== generatedNames.length) {
-  throw new Error("Customer OpenAPI tool-name collision detected; refusing to deploy ambiguous first-class tools.");
-}
-
-for (const [path, item] of Object.entries(spec.paths || {})) {
-  for (const method of methods) {
-    const op = item?.[method];
-    if (!op) continue;
-    const parameters = [...(item.parameters || []), ...(op.parameters || [])];
-    for (const parameter of parameters) {
-      const resolved = parameter?.$ref
-        ? parameter.$ref.replace(/^#\//, "").split("/").reduce((cur, key) => cur?.[key], spec)
-        : parameter;
-      if (resolved?.in && !["path", "query"].includes(resolved.in)) {
-        throw new Error(`Unsupported documented parameter location ${resolved.in} at ${method.toUpperCase()} ${path}`);
-      }
-    }
-    const requestTypes = Object.keys(op.requestBody?.content || {});
-    if (requestTypes.length > 1) {
-      throw new Error(`Multiple documented request media types require explicit modeling at ${method.toUpperCase()} ${path}: ${requestTypes.join(", ")}`);
-    }
-    const success = Object.entries(op.responses || {}).find(([status]) => /^2\d\d$/.test(status))?.[1];
-    const responseTypes = Object.keys(success?.content || {});
-    if (responseTypes.length > 1) {
-      throw new Error(`Multiple documented success media types require explicit modeling at ${method.toUpperCase()} ${path}: ${responseTypes.join(", ")}`);
-    }
+    throw new Error(`HackerOne Customer API canonical operation missing from published OpenAPI: ${method.toUpperCase()} ${path}`);
   }
 }
 

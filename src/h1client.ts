@@ -212,14 +212,30 @@ async function h1Delete(path: string): Promise<any> {
   return text ? JSON.parse(text) : {};
 }
 
+function decodeCanonicalBase64(value: string, label: string): Buffer {
+  if (
+    !value ||
+    value.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
+    throw new Error(`Invalid Base64 data for ${label}`);
+  }
+  const bytes = Buffer.from(value, "base64");
+  if (bytes.toString("base64") !== value) {
+    throw new Error(`Non-canonical Base64 data for ${label}`);
+  }
+  return bytes;
+}
+
 async function h1PostForm(
   path: string,
   files: Array<{ file_name: string; content_type?: string; base64_data: string }>
 ): Promise<any> {
   const form = new FormData();
   for (const file of files) {
-    const bytes = Buffer.from(file.base64_data, "base64");
-    const blob = new Blob([bytes], {
+    const bytes = decodeCanonicalBase64(file.base64_data, `multipart file ${file.file_name}`);
+    const blobBytes = Uint8Array.from(bytes);
+    const blob = new Blob([blobBytes], {
       type: file.content_type || "application/octet-stream",
     });
     form.append("files[]", blob, file.file_name);
@@ -275,40 +291,119 @@ export interface SearchReportsOpts {
 
 export async function searchReports(opts: SearchReportsOpts = {}) {
   const requestedSize = Math.max(1, Math.min(opts.page_size ?? 25, 100));
-  const firstPage = Math.max(1, opts.page_number ?? 1);
-  const needsLocalFilter = !!(opts.program || opts.severity || opts.state || opts.query);
-  const matches: any[] = [];
+  const requestedPage = Math.max(1, opts.page_number ?? 1);
+  const needsLocalProcessing = !!(
+    opts.program ||
+    opts.severity ||
+    opts.state ||
+    opts.query ||
+    opts.sort
+  );
 
-  // HackerOne documents only page[number] and page[size] on GET /hackers/me/reports.
-  // Never send inferred filter/sort parameters to this endpoint. Convenience
-  // filtering remains client-side so the wire contract stays exactly documented.
-  for (let page = firstPage; page < firstPage + (needsLocalFilter ? 50 : 1) && matches.length < requestedSize; page++) {
-    const data = await h1Fetch("/hackers/me/reports", {
-      "page[size]": String(needsLocalFilter ? 100 : requestedSize),
-      "page[number]": String(page),
-    });
-    const items = data.data ?? [];
-    if (!items.length) break;
+  let rawReports: any[] = [];
 
-    for (const r of items) {
-      const attrs = r.attributes ?? {};
-      const program = r.relationships?.program?.data?.attributes ?? {};
-      const severity = r.relationships?.severity?.data?.attributes ?? {};
-      const haystack = [attrs.title, attrs.vulnerability_information, attrs.impact, program.handle, program.name]
-        .filter(Boolean).join("\n").toLowerCase();
-      if (opts.program && program.handle?.toLowerCase() !== opts.program.toLowerCase()) continue;
-      if (opts.severity && severity.rating !== opts.severity) continue;
-      if (opts.state && attrs.state !== opts.state) continue;
-      if (opts.query && !haystack.includes(opts.query.toLowerCase())) continue;
-      matches.push(r);
-      if (matches.length >= requestedSize) break;
+  if (needsLocalProcessing) {
+    // GET /hackers/me/reports documents pagination only. Do not send inferred
+    // filter/sort parameters: fetch documented pages and apply MCP convenience
+    // filters/sorting locally.
+    for (let page = 1; ; page++) {
+      const data = await h1Fetch("/hackers/me/reports", {
+        "page[size]": "100",
+        "page[number]": String(page),
+      });
+      const items = data.data ?? [];
+      rawReports.push(...items);
+      if (items.length < 100) break;
     }
-    if (items.length < (needsLocalFilter ? 100 : requestedSize)) break;
+  } else {
+    const data = await h1Fetch("/hackers/me/reports", {
+      "page[size]": String(requestedSize),
+      "page[number]": String(requestedPage),
+    });
+    rawReports = data.data ?? [];
   }
 
-  return matches;
+  let reports = rawReports.map((r: any) => mapReportSummary(r));
+
+  if (opts.program) {
+    const program = opts.program.toLowerCase();
+    reports = reports.filter((r) => r.program?.toLowerCase() === program);
+  }
+  if (opts.severity) {
+    reports = reports.filter((r) => r.severity === opts.severity);
+  }
+  if (opts.state) {
+    reports = reports.filter((r) => r.state === opts.state);
+  }
+  if (opts.query) {
+    const query = opts.query.toLowerCase();
+    reports = reports.filter((r) =>
+      [
+        r.title,
+        r._vuln_info,
+        r._impact,
+        r.program,
+        r.weakness,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query))
+    );
+  }
+
+  if (opts.sort) {
+    const fields = opts.sort
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => ({
+        descending: part.startsWith("-"),
+        field: part.replace(/^-/, "").replace(/^reports\./, ""),
+      }));
+
+    reports.sort((a: any, b: any) => {
+      for (const { descending, field } of fields) {
+        const av = a[field] ?? "";
+        const bv = b[field] ?? "";
+        if (av === bv) continue;
+        const comparison = av < bv ? -1 : 1;
+        return descending ? -comparison : comparison;
+      }
+      return 0;
+    });
+  }
+
+  if (needsLocalProcessing) {
+    const offset = (requestedPage - 1) * requestedSize;
+    reports = reports.slice(offset, offset + requestedSize);
+  }
+
+  return reports.map(({ _vuln_info, _impact, ...rest }) => rest);
 }
 
+function mapReportSummary(r: any) {
+  const bounty = r.relationships?.bounties?.data?.[0]?.attributes;
+  const relationshipSeverity = r.relationships?.severity?.data?.attributes?.rating;
+  return {
+    id: r.id,
+    title: r.attributes.title,
+    state: r.attributes.state,
+    substate: r.attributes.substate,
+    severity: r.attributes.severity_rating ?? relationshipSeverity ?? null,
+    created_at: r.attributes.created_at,
+    submitted_at: r.attributes.submitted_at ?? null,
+    disclosed_at: r.attributes.disclosed_at,
+    bounty_awarded_at: r.attributes.bounty_awarded_at,
+    bounty_amount: bounty?.amount ?? null,
+    bounty_bonus: bounty?.bonus_amount ?? null,
+    linked_assets: r.relationships?.linked_assets ?? null,
+    _vuln_info: r.attributes.vulnerability_information,
+    _impact: r.attributes.impact,
+    weakness: r.relationships?.weakness?.data?.attributes?.name ?? null,
+    program: r.relationships?.program?.data?.attributes?.handle ?? null,
+  };
+}
+
+// ── Get single report (with full CVSS + bounty) ──────────────────
 export async function getReport(reportId: string) {
   const data = await h1Fetch(`/hackers/reports/${reportId}`);
   const r = data.data;
@@ -327,6 +422,14 @@ export async function getReport(reportId: string) {
     triaged_at: attrs.triaged_at,
     bounty_awarded_at: attrs.bounty_awarded_at,
     disclosed_at: attrs.disclosed_at,
+    swag_awarded_at: attrs.swag_awarded_at ?? null,
+    last_reporter_activity_at: attrs.last_reporter_activity_at ?? null,
+    first_program_activity_at: attrs.first_program_activity_at ?? null,
+    last_program_activity_at: attrs.last_program_activity_at ?? null,
+    last_activity_at: attrs.last_activity_at ?? null,
+    last_public_activity_at: attrs.last_public_activity_at ?? null,
+    reporter_agreed_on_going_public_at:
+      attrs.reporter_agreed_on_going_public_at ?? null,
     submitted_at: attrs.submitted_at ?? null,
     main_state: attrs.main_state ?? null,
     substate: attrs.substate ?? null,
@@ -362,6 +465,7 @@ export async function getReport(reportId: string) {
       null,
     structured_scope_type:
       r.relationships?.structured_scope?.data?.attributes?.asset_type ?? null,
+    linked_assets: r.relationships?.linked_assets ?? null,
     reporter: reporter
       ? {
           username: reporter.username ?? null,
@@ -372,6 +476,7 @@ export async function getReport(reportId: string) {
         }
       : null,
     attributes: attrs,
+    relationships: r.relationships ?? {},
     attachments: attachments.map((a: any) => ({
       id: a.id,
       file_name: a.attributes?.file_name,
@@ -403,6 +508,7 @@ export async function getReportActivities(
       a.relationships?.actor?.data?.attributes?.username ??
       a.relationships?.actor?.data?.attributes?.name ??
       null,
+    relationships: a.relationships ?? {},
   }));
 }
 
@@ -418,6 +524,14 @@ export async function listPrograms(pageSize?: number) {
     state: p.attributes.state,
     started_accepting_at: p.attributes.started_accepting_at,
     submission_state: p.attributes.submission_state,
+    submission_eligibility: {
+      status: "unknown",
+      signal_requirement: p.attributes.signal_requirement ?? null,
+      signal_requirement_available:
+        Object.hasOwn(p.attributes, "signal_requirement"),
+      trial_reports_remaining: null,
+      note: "The documented HackerOne Hacker API does not expose the account's remaining trial reports or a program's Signal requirement. Check the live program page before relying on submission eligibility.",
+    },
   }));
 
   // If caller requested a specific size, respect it
@@ -453,6 +567,14 @@ export async function getProgramDetails(handle: string) {
     open_scope: attrs.open_scope ?? null,
     fast_payments: attrs.fast_payments ?? null,
     gold_standard_safe_harbor: attrs.gold_standard_safe_harbor ?? null,
+    submission_eligibility: {
+      status: "unknown",
+      signal_requirement: attrs.signal_requirement ?? null,
+      signal_requirement_available:
+        Object.hasOwn(attrs, "signal_requirement"),
+      trial_reports_remaining: null,
+      note: "The documented HackerOne Hacker API does not expose the account's remaining trial reports or a program's Signal requirement. Check the live program page before relying on submission eligibility.",
+    },
     declarations: p?.relationships?.declarations?.data ?? [],
     attributes: attrs,
   };
@@ -541,7 +663,10 @@ export async function getProgramWeaknesses(handle: string, pageSize?: number) {
 
 // ── Get program scope exclusions ───────────────────────────────────
 export async function getProgramScopeExclusions(handle: string) {
-  const data = await h1Fetch(`/hackers/programs/${encodeURIComponent(handle)}/scope_exclusions`);
+  const data = await h1Fetch(
+    `/hackers/programs/${encodeURIComponent(handle)}/scope_exclusions`,
+    { "page[size]": "100", "page[number]": "1" }
+  );
   return (data.data ?? []).map((item: any) => ({
     id: item.id,
     category: item.attributes?.category ?? null,
@@ -726,15 +851,41 @@ export async function getHackerProfile() {
   // HackerOne's current Hacker API does not expose a standalone /hackers/me
   // profile resource. Verify the authenticated identity using the documented
   // account-scoped reports endpoint instead.
-  await h1Fetch("/hackers/me/reports", {
+  const reportPage = await h1Fetch("/hackers/me/reports", {
     "page[size]": "1",
     "page[number]": "1",
-  });
+  }, { skipCache: true });
+
+  const sampleReport = reportPage.data?.[0] ?? null;
+  const reporter = sampleReport?.relationships?.reporter?.data?.attributes ?? null;
+  const profileMetrics = reporter
+    ? {
+        source: "reporter relationship on a report returned by the Hacker API",
+        report_id: sampleReport.id ?? null,
+        report_submitted_at:
+          sampleReport.attributes?.submitted_at ??
+          sampleReport.attributes?.created_at ??
+          null,
+        reputation: reporter.reputation ?? null,
+        signal: reporter.signal ?? null,
+        impact: reporter.impact ?? null,
+      }
+    : null;
 
   return {
     username,
     authenticated: true,
     api: "HackerOne Hacker API",
+    profile_metrics: profileMetrics,
+    submission_eligibility: {
+      signal_requirement_available: false,
+      trial_reports_remaining: null,
+      status: "unknown",
+      note: "The documented HackerOne Hacker API does not expose your remaining shared trial reports or per-program Signal requirement. Confirm eligibility on each live program page.",
+    },
+    profile_metrics_note: profileMetrics
+      ? "These values are the metrics supplied with the returned report's reporter relationship; the Hacker API does not provide a standalone current-profile endpoint."
+      : "No report-level reporter metrics were available. The Hacker API does not provide a standalone current-profile endpoint.",
   };
 }
 
@@ -788,6 +939,7 @@ export async function submitReport(opts: {
   severity_rating?: "none" | "low" | "medium" | "high" | "critical";
   weakness_id?: number;
   structured_scope_id?: number;
+  attachment_ids?: number[];
 }) {
   const attributes: Record<string, any> = {
     team_handle: opts.program_handle,
@@ -800,6 +952,8 @@ export async function submitReport(opts: {
   if (opts.weakness_id !== undefined) attributes.weakness_id = opts.weakness_id;
   if (opts.structured_scope_id !== undefined)
     attributes.structured_scope_id = opts.structured_scope_id;
+  if (opts.attachment_ids?.length)
+    attributes.attachment_ids = opts.attachment_ids;
 
   const body = {
     data: {
@@ -844,7 +998,6 @@ export async function submitReport(opts: {
     url: `https://hackerone.com/reports/${r.id}`,
   };
 }
-// ── Add comment to report ─────────────────────────────────────────
 // ── Search disclosed reports / Hacktivity ─────────────────────────
 export async function searchDisclosedReports(opts: {
   program?: string;
@@ -957,10 +1110,10 @@ export async function hackerOneApiRequest(opts: {
   path: string;
   query?: Record<string, string | number | boolean | Array<string | number>>;
   body?: any;
-  multipart_files?: Array<{ field_name?: string; file_name: string; content_type?: string; base64_data: string }>;
-  form_fields?: Record<string, string>;
   accept?: string;
   content_type?: string;
+  multipart_files?: Array<{ field_name?: string; file_name: string; content_type?: string; base64_data: string }>;
+  form_fields?: Record<string, string>;
 }) {
   const method = opts.method ?? "GET";
   if (!opts.path.startsWith("/") || opts.path.includes("://") || opts.path.includes("..")) {
@@ -975,14 +1128,16 @@ export async function hackerOneApiRequest(opts: {
   }
 
   let requestBody: any = opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
-  let contentTypeHeader: string | undefined = opts.body !== undefined ? (opts.content_type ?? "application/json") : undefined;
+  let contentTypeHeader: string | undefined =
+    opts.body !== undefined ? opts.content_type ?? "application/json" : undefined;
   if (opts.multipart_files?.length || Object.keys(opts.form_fields ?? {}).length) {
     if (opts.body !== undefined) throw new Error("Use either body or multipart_files/form_fields, not both.");
     const form = new FormData();
     for (const [key, value] of Object.entries(opts.form_fields ?? {})) form.append(key, value);
     for (const file of opts.multipart_files ?? []) {
-      const bytes = Buffer.from(file.base64_data, "base64");
-      const blob = new Blob([bytes], { type: file.content_type || "application/octet-stream" });
+      const bytes = decodeCanonicalBase64(file.base64_data, `multipart file ${file.file_name}`);
+      const blobBytes = Uint8Array.from(bytes);
+    const blob = new Blob([blobBytes], { type: file.content_type || "application/octet-stream" });
       form.append(file.field_name || "files[]", blob, file.file_name);
     }
     requestBody = form as any;
@@ -1002,19 +1157,9 @@ export async function hackerOneApiRequest(opts: {
         ...(requestBody !== undefined ? { body: requestBody } : {}),
       });
 
-      const responseContentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      let payload: any;
-      if (responseContentType.includes("json") || responseContentType.endsWith("+json") || responseContentType === "") {
-        const text = await res.text();
-        payload = text;
-        try { payload = text ? JSON.parse(text) : {}; } catch {}
-      } else {
-        const bytes = Buffer.from(await res.arrayBuffer());
-        payload = {
-          content_type: responseContentType || "application/octet-stream",
-          base64_data: bytes.toString("base64"),
-        };
-      }
+      const text = await res.text();
+      let payload: any = text;
+      try { payload = text ? JSON.parse(text) : {}; } catch {}
 
       const rateLimit = {
         limit: res.headers.get("x-ratelimit-limit"),

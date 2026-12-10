@@ -295,7 +295,7 @@ registerH1Tool(server,
 // ── Tool: get_program_details ──────────────────────────────────────
 registerH1Tool(server, 
   "get_program_details",
-  "Get detailed info about a single program: policy, response times, metrics, bounty splitting, and submission state.",
+  "Get a program's policy, scope context, response metrics, bounty settings, and submission state. Signal requirements and remaining trial reports are marked unknown when the Hacker API does not expose them.",
   {
     program_handle: z
       .string()
@@ -513,7 +513,7 @@ registerH1Tool(server,
 // ── Tool: get_hacker_profile ──────────────────────────────────────
 registerH1Tool(server, 
   "get_hacker_profile",
-  "Verify the authenticated HackerOne hacker identity and return the connected username. Uses the documented account-scoped Hacker API.",
+  "Verify the authenticated HackerOne identity and return report-level reputation, Signal, and Impact when the returned report exposes them. Also states when the API cannot determine current Signal eligibility or remaining trial reports.",
   {},
   async () => {
     try {
@@ -729,6 +729,9 @@ registerH1Tool(server,
       .describe(
         "Scope asset ID from get_program_scope (the numeric id field)"
       ),
+    attachment_ids: z.array(z.number().int())
+      .optional()
+      .describe("IDs of attachments previously uploaded to HackerOne to associate with this report"),
   },
   async (params) => {
     try {

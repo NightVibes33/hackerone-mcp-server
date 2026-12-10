@@ -108,13 +108,13 @@ node dist/index.js
 | `get_report_with_conversation` | Get a report with its triage conversation thread |
 | `get_report_activities` | Get activity timeline including comments, state changes, and bounties |
 | `list_programs` | List bug bounty programs you have access to |
-| `get_program_details` | Get program policy, response times, and metrics |
+| `get_program_details` | Get policy, response metrics, bounty settings, and an explicit unknown status when Signal/trial-report eligibility is not exposed |
 | `get_program_scope` | Get in-scope assets for a program |
 | `get_program_scope_exclusions` | Get report categories explicitly excluded from rewards |
 | `get_program_weaknesses` | Get accepted CWE/weakness types for a program |
 | `get_earnings` | Get bounty earnings history |
 | `get_payouts` | Get payout history and status |
-| `get_hacker_profile` | Get HackerOne reputation, signal, impact, and rank |
+| `get_hacker_profile` | Verify identity and return report-level reputation, Signal, and Impact when available, with clear data-source and eligibility limitations |
 | `get_balance` | Get current unpaid bounty balance |
 | `analyze_report_patterns` | Analyze severity, state, program, and weakness patterns |
 | `search_disclosed_reports` | Search publicly disclosed HackerOne reports |
@@ -133,17 +133,18 @@ node dist/index.js
 | `delete_report_intent` | Delete a Report Assistant draft |
 | `upload_report_intent_attachments` | Upload base64-encoded files to a draft intent |
 | `delete_report_intent_attachment` | Delete a draft-intent attachment |
-| `add_comment` | Add a comment to one of your reports |
-| `close_report` | Withdraw/close one of your own reports |
 
 ## API compatibility
 
-This repository is aligned with HackerOne Hacker API changes published through **September 15, 2026**.
+This repository syncs HackerOne's published Customer OpenAPI document before development and production builds. The API review was refreshed against the official HackerOne documentation on **December 10, 2026**.
 
-- `severity_rating` may be required by the destination program.
-- Report objects expose `submitted_at` and current HAI prioritization fields when HackerOne returns them.
-- Structured scope, scope exclusions, payouts, and the full Report Intents workflow are exposed.
-- The official HackerOne Hacker API still does **not** accept program-specific required custom-field values on `POST /hackers/reports`. The MCP detects that rejection and returns the required field names clearly instead of a generic 400.
+- Customer API tools are generated from HackerOne's current published OpenAPI document, including the activity type filter, report relationships, and activity relationship fields.
+- Hacker API report output preserves raw attributes and relationships alongside convenience fields, including linked assets and report-level user metrics when present.
+- The exact Hacker API create-report tool supports `attachment_ids` for previously uploaded attachments.
+- Customer API errors preserve HackerOne's status, response body, request ID, and rate-limit details. `403` responses are kept distinct from authentication failures when HackerOne supplies plan or permission details.
+- `severity_rating` may be required by the destination program. The MCP returns HackerOne's response when program-specific submission requirements reject a request.
+- The documented Hacker API does not expose a standalone current-profile endpoint, a user's remaining shared trial reports, or each program's Signal requirement. `get_hacker_profile` reports metrics only when a report's reporter relationship provides them; submission eligibility stays `unknown` unless the live program page confirms it.
+- The Hacker API does not accept program-specific required custom-field values on `POST /hackers/reports`. The MCP detects that rejection and returns the required field names instead of a generic error.
 - Report Intents only work for programs that have HackerOne Report Assistant enabled.
 ## Security model
 
